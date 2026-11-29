@@ -1,0 +1,26 @@
+mod cosmos::x64;
+
+// General
+
+#[extern]
+pub func cli();
+#[extern]
+pub func sti();
+#[extern]
+pub func hlt();
+
+// Port IO
+
+#[extern]
+func in8(port: u16) u8;
+#[extern]
+func in16(port: u16) u16;
+#[extern]
+func in32(port: u16) u32;
+
+#[extern]
+func out8(port: u16, value: u8);
+#[extern]
+func out16(port: u16, value: u16);
+#[extern]
+func out32(port: u16, value: u32);

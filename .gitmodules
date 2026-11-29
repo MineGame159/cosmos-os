@@ -1,0 +1,3 @@
+[submodule "vendor/openlibm"]
+	path = vendor/openlibm
+	url = https://github.com/JuliaMath/openlibm.git

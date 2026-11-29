@@ -1,0 +1,17 @@
+name = "cosmos"
+type = "executable"
+
+lib-paths = [ "vendor/openlibm" ]
+libs = [ "openlibm" ]
+
+link-args = [ "build/x64.o", "--image-base=0xffffffff80000000" ]
+
+[profile.fb]
+backend = "fireball"
+no-red-zone = true
+
+[profile.debug]
+no-red-zone = true
+
+[profile.release]
+no-red-zone = true
