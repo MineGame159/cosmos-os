@@ -69,4 +69,57 @@ load_gdt:
     lretq
 .size load_gdt, .-load_gdt
 
+// void *memset(void *dst, int val, size_t count)
+
+.global memset
+.type memset, @function
+memset:
+    movq %rdi, %r8
+    movl %esi, %eax
+    movq %rdx, %rcx
+    rep stosb
+    movq %r8, %rax
+    ret
+.size memset, .-memset
+
+// void *memcpy(void *dst, const void *src, size_t count)
+
+.global memcpy
+.type memcpy, @function
+memcpy:
+    movq %rdi, %rax
+    movq %rdx, %rcx
+    rep movsb
+    ret
+.size memcpy, .-memcpy
+
+// void *memmove(void *dst, const void *src, size_t count)
+
+.global memmove
+.type memmove, @function
+memmove:
+    movq %rdi, %rax
+    testq %rdx, %rdx
+    jz .Lmemmove_done
+    cmpq %rsi, %rdi
+    je .Lmemmove_done
+    jb .Lmemmove_forward
+
+    // Copy backward (dst > src) so overlapping regions aren't overwritten
+    leaq -1(%rdi, %rdx), %rdi
+    leaq -1(%rsi, %rdx), %rsi
+    movq %rdx, %rcx
+    std
+    rep movsb
+    cld
+    ret
+
+.Lmemmove_forward:
+    movq %rdx, %rcx
+    rep movsb
+
+.Lmemmove_done:
+    ret
+.size memmove, .-memmove
+
 .section .note.GNU-stack,"",@progbits
