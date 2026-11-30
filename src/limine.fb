@@ -41,6 +41,56 @@ pub struct Framebuffer {
     pub upright_rotation: u64,
 }
 
+pub const HHDM_ID: [4]u64 = [4]u64 { 0xc7b1dd30df4c8b88, 0x0a82e883a194f07b, 0x48dcf1cb8ad2b852, 0x63984e959a98244b };
+
+#[repr(C)]
+pub struct HhdmRequest {
+    pub id: [4]u64,
+    pub revision: u64,
+    pub response: *HhdmResponse,
+}
+
+#[repr(C)]
+pub struct HhdmResponse {
+    pub revision: u64,
+    pub offset: u64,
+}
+
+pub const MEMMAP_ID: [4]u64 = [4]u64 { 0xc7b1dd30df4c8b88, 0x0a82e883a194f07b, 0x67cf3d9d378a806f, 0xe304acdfc50c3c62 };
+
+#[repr(C)]
+pub struct MemmapRequest {
+    pub id: [4]u64,
+    pub revision: u64,
+    pub response: *MemmapResponse,
+}
+
+#[repr(C)]
+pub struct MemmapResponse {
+    pub revision: u64,
+    pub entry_count: u64,
+    pub entries: **MemmapEntry,
+}
+
+pub enum MemmapKind : u64 {
+    Usable = 0,
+    Reserved = 1,
+    AcpiReclaimable = 2,
+    AcpiNvs = 3,
+    BadMemry = 4,
+    BootloaderReclaimable = 5,
+    ExecutableAndModules = 6,
+    Framebuffer = 7,
+    ReservedMapped = 8,
+}
+
+#[repr(C)]
+pub struct MemmapEntry {
+    pub base: u64,
+    pub length: u64,
+    pub kind: MemmapKind,
+}
+
 pub const FRAMEBUFFER_ID: [4]u64 = [4]u64 { 0xc7b1dd30df4c8b88, 0x0a82e883a194f07b, 0x9d5827dcd881dd75, 0xa3148604f6fab11b };
 
 #[repr(C)]
@@ -62,12 +112,22 @@ pub struct Requests {
     pub start: [4]u64,
     pub base_revision: [3]u64,
 
+    pub hhdm: HhdmRequest,
+    pub memmap: MemmapRequest,
     pub framebuffer: FramebufferRequest,
 
     pub end: [2]u64,
 }
 
 impl Requests {
+    pub func get_hhdm_response(self) *HhdmResponse {
+        return read_ptr(&self.hhdm.response) as *HhdmResponse;
+    }
+
+    pub func get_memmap_response(self) *MemmapResponse {
+        return read_ptr(&self.memmap.response) as *MemmapResponse;
+    }
+
     pub func get_framebuffer_response(self) *FramebufferResponse {
         return read_ptr(&self.framebuffer.response) as *FramebufferResponse;
     }
@@ -84,8 +144,8 @@ pub const REVISION7: [3]u64 = [3]u64 { 0xf9562b2d5c95a6c8, 0x6a7b384944536bdc, 7
 pub const DEFAULT: Requests = Requests {
     start: START,
     base_revision: REVISION7,
-    framebuffer: FramebufferRequest {
-        id: FRAMEBUFFER_ID,
-    },
+    hhdm: HhdmRequest { id: HHDM_ID },
+    memmap: MemmapRequest { id: MEMMAP_ID },
+    framebuffer: FramebufferRequest { id: FRAMEBUFFER_ID },
     end: END,
 };

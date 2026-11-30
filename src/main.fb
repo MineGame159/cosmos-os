@@ -1,6 +1,7 @@
 mod cosmos;
 
 import cosmos::x64::{cli, hlt};
+import cosmos::memory::pmm;
 import cosmos::limine;
 import cosmos::gdt;
 
@@ -8,6 +9,7 @@ var requests: limine::Requests = limine::DEFAULT;
 
 func main() {
     gdt::init();
+    pmm::init(requests.get_hhdm_response(), requests.get_memmap_response());
 
     var fb = requests.get_framebuffer_response().framebuffers[0];
     var pixels = fb.address as mut *u32;

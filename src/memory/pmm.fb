@@ -1,0 +1,195 @@
+mod cosmos::memory::pmm;
+
+import cosmos::limine::{HhdmResponse, MemmapResponse, MemmapKind};
+
+pub const PAGE_SIZE: u64 = 4096;
+
+pub struct Stats {
+    pub total_pages: u64,
+    pub used_pages: u64,
+    pub free_pages: u64,
+}
+
+impl Stats {
+    pub func total_bytes(self) u64 {
+        return self.total_pages * PAGE_SIZE;
+    }
+
+    pub func used_bytes(self) u64 {
+        return self.used_pages * PAGE_SIZE;
+    }
+
+    pub func free_bytes(self) u64 {
+        return self.free_pages * PAGE_SIZE;
+    }
+}
+
+var total_pages: u64 = 0;
+var usable_pages: u64 = 0;
+var free_pages: u64 = 0;
+
+var bitmap: mut *u64;
+
+/// Initializes the physical memory manager.
+pub func init(hhdm: *HhdmResponse, memmap: *MemmapResponse) {
+    // Find highest usable memory address
+    var highest: u64 = 0;
+
+    for (var i: u64 = 0; i < memmap.entry_count; i++) {
+        var entry = memmap.entries[i];
+        var address = entry.base + entry.length;
+
+        if (entry.kind == MemmapKind::Usable && address > highest) {
+            highest = address;
+        }
+    }
+
+    total_pages = highest / PAGE_SIZE;
+    var bitmap_size = align_up((total_pages + 7) / 8, PAGE_SIZE);
+
+    // Find usable continuous pages to store the bitmap
+    var bitmap_phys: u64 = 0;
+
+    for (var i: u64 = 0; i < memmap.entry_count; i++) {
+        var entry = memmap.entries[i];
+
+        if (entry.kind == MemmapKind::Usable && entry.length >= bitmap_size) {
+            bitmap_phys = entry.base;
+            break;
+        }
+    }
+
+    // Initialize bitmap as every page used
+    bitmap = (hhdm.offset + bitmap_phys) as mut *u64;
+
+    for (var i: u64 = 0; i < bitmap_size / 8; i++) {
+        bitmap[i] = 0xFFFFFFFFFFFFFFFF;
+    }
+
+    // Free all usable pages
+    for (var i: u64 = 0; i < memmap.entry_count; i++) {
+        var entry = memmap.entries[i];
+        if (entry.kind != MemmapKind::Usable) continue;
+
+        var start_page = align_up(entry.base, PAGE_SIZE) / PAGE_SIZE;
+        var end_page = (entry.base + entry.length) / PAGE_SIZE;
+
+        for (var page = start_page; page < end_page; page++) {
+            if (is_used(page)) {
+                set_as_free(page);
+                usable_pages++;
+                free_pages++;
+            }
+        }
+    }
+
+    // Mark first page as used
+    if (!is_used(0)) {
+        set_as_used(0);
+        free_pages--;
+    }
+
+    // Mark pages used to store the bitmap as used
+    var bitmap_page_start = bitmap_phys / PAGE_SIZE;
+    var bitmap_page_count = bitmap_size / PAGE_SIZE;
+
+    for (var i = 0u; i < bitmap_page_count; i++) {
+        var page = bitmap_page_start + i;
+
+        if (!is_used(page)) {
+            set_as_used(page);
+            free_pages--;
+        }
+    }
+}
+
+/// Allocates a continuous block of `count` pages.
+/// Returns the physical address of the first allocated page or 0 on failure.
+pub func alloc_pages(count: u64) u64 {
+    if (count == 0) return 0;
+
+    var run: u64 = 0;
+    var start: u64 = 0;
+
+    for (var page: u64 = 0; page < total_pages; page++) {
+        if (is_used(page)) {
+            run = 0;
+            continue;
+        }
+
+        if (run == 0) start = page;
+        run++;
+
+        if (run == count) {
+            for (var i: u64 = 0; i < count; i++) {
+                set_as_used(start + i);
+            }
+
+            free_pages -= count;
+            return start * PAGE_SIZE;
+        }
+    }
+
+    return 0;
+}
+
+/// Converts the physical address to a page index and frees `count` pages starting from there continuously.
+pub func free_pages(phys: u64, count: u64) {
+    if (phys == 0 || count == 0) return;
+
+    var start = phys / PAGE_SIZE;
+
+    for (var i: u64 = 0; i < count; i++) {
+        var page = start + i;
+
+        if (page > 0 && page < total_pages && is_used(page)) {
+            set_as_free(page);
+            free_pages++;
+        }
+    }
+}
+
+/// Allocates a single page.
+/// Returns the physical address of the allocated page or 0 on failure.
+pub func alloc_page() u64 {
+    return alloc_pages(1);
+}
+
+/// Converts the physical address to a page index and frees it.
+pub func free_page(phys: u64) {
+    free_pages(phys, 1);
+}
+
+/// Returns page statistics.
+pub func get_stats() Stats {
+    return Stats {
+        total_pages: usable_pages,
+        used_pages: usable_pages - free_pages,
+        free_pages: free_pages,
+    };
+}
+
+func set_as_used(page: u64) {
+    var byte_idx = page / 64u;
+    var bit_mask = ((1u as u64) << (page % 64u));
+
+    bitmap[byte_idx] = bitmap[byte_idx] | bit_mask;
+}
+
+func set_as_free(page: u64) {
+    var byte_idx = page / 64u;
+    var bit_mask = ((1u as u64) << (page % 64u));
+
+    bitmap[byte_idx] = bitmap[byte_idx] & ~bit_mask;
+}
+
+func is_used(page: u64) bool {
+    var byte_idx = page / 64u;
+    var bit_mask = ((1u as u64) << (page % 64u));
+
+    return (bitmap[byte_idx] & bit_mask) != 0;
+}
+
+func align_up(val: u64, align: u64) u64 {
+    return (val + align - 1) & ~(align - 1);
+}
