@@ -47,4 +47,26 @@ out_fn 8,  b, al
 out_fn 16, w, ax
 out_fn 32, l, eax
 
+// GDT
+
+.global load_gdt
+.type load_gdt, @function
+load_gdt:
+    lgdt (%rdi)
+
+    // Reload data segment registers with Kernel Data (0x10)
+    movw $0x10, %ax
+    movw %ax, %ds
+    movw %ax, %es
+    movw %ax, %fs
+    movw %ax, %gs
+    movw %ax, %ss
+
+    // Far-return to reload CS with Kernel Code (0x08)
+    popq %rdi
+    pushq $0x08
+    pushq %rdi
+    lretq
+.size load_gdt, .-load_gdt
+
 .section .note.GNU-stack,"",@progbits

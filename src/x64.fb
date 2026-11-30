@@ -12,15 +12,20 @@ pub func hlt();
 // Port IO
 
 #[extern]
-func in8(port: u16) u8;
+pub func in8(port: u16) u8;
 #[extern]
-func in16(port: u16) u16;
+pub func in16(port: u16) u16;
 #[extern]
-func in32(port: u16) u32;
+pub func in32(port: u16) u32;
 
 #[extern]
-func out8(port: u16, value: u8);
+pub func out8(port: u16, value: u8);
 #[extern]
-func out16(port: u16, value: u16);
+pub func out16(port: u16, value: u16);
 #[extern]
-func out32(port: u16, value: u32);
+pub func out32(port: u16, value: u32);
+
+// GDT
+
+#[extern]
+pub func load_gdt(descriptor: *void);

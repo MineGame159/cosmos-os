@@ -34,6 +34,10 @@ QEMU_ARGS = -drive id=disk,file=cosmos-os.iso,format=raw,if=none -device ide-hd,
 run : iso
 	qemu-system-x86_64 $(QEMU_ARGS) -accel kvm
 
+.PHONY : safe
+safe : iso
+	qemu-system-x86_64 $(QEMU_ARGS) -no-reboot -no-shutdown -d int
+
 .PHONY : debug
 debug : iso
 	qemu-system-x86_64 $(QEMU_ARGS) -s -S

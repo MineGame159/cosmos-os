@@ -1,0 +1,80 @@
+mod cosmos::gdt;
+
+import cosmos::x64::{load_gdt};
+
+#[repr(Packed)]
+struct Descriptor {
+    size: u16,
+    ptr: *Segment,
+}
+
+#[repr(Packed)]
+struct Segment {
+    limit1: u16,
+    base1: u16,
+    base2: u8,
+    access: u8,
+    limit2_flags: u8,
+    base3: u8,
+}
+
+#[repr(Packed)]
+struct SystemSegment {
+    limit1: u16,
+    base1: u16,
+    base2: u8,
+    access: u8,
+    limit2_flags: u8,
+    base3: u8,
+    base4: u32,
+    _reserved: u32,
+}
+
+var descriptor: Descriptor;
+var segments: [7]Segment;
+
+pub func init() {
+    descriptor = Descriptor {
+        size: sizeof(Segment) as u16 * 7 - 1,
+        ptr: &segments[0],
+    };
+
+    // Null
+    segments[0] = Segment {};
+
+    // Kernel Mode Code
+    segments[1] = Segment {
+        limit1: 0xFFFF,
+        limit2_flags: 0xF | (0xA << 4u),
+        access: 0x9A,
+    };
+
+    // Kernel Mode Data
+    segments[2] = Segment {
+        limit1: 0xFFFF,
+        limit2_flags: 0xF | (0xC << 4u),
+        access: 0x92,
+    };
+
+    // User Mode Data
+    segments[3] = Segment {
+        limit1: 0xFFFF,
+        limit2_flags: 0xF | (0xC << 4u),
+        access: 0xF2,
+    };
+
+    // User Mode Code
+    segments[4] = Segment {
+        limit1: 0xFFFF,
+        limit2_flags: 0xF | (0xA << 4u),
+        access: 0xFA,
+    };
+
+    // Task State
+    *(&segments[5] as mut *SystemSegment) = SystemSegment {
+        access: 0x89,
+    };
+
+    // Set GDTR
+    load_gdt(&descriptor);
+}
