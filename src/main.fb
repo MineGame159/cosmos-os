@@ -1,6 +1,6 @@
 mod cosmos;
 
-import cosmos::log::display::{Color, printf};
+import cosmos::log::{info, warn, error};
 import cosmos::x64::{cli, hlt};
 import cosmos::log::display;
 import cosmos::memory::pmm;
@@ -11,11 +11,12 @@ var requests: limine::Requests = limine::DEFAULT;
 
 func main() {
     display::init(requests.get_framebuffer_response().framebuffers[0]);
+    info("Starting CosmosOS");
+
     gdt::init();
     pmm::init(requests.get_hhdm_response(), requests.get_memmap_response());
 
-    printf(Color::new(255, 255, 255), "Hello, {}\n", "World");
-    printf(Color::new(225, 25, 25), "yo - {}\n", true);
+    info("CosmosOS started");
 
     for (;;) {
         cli();

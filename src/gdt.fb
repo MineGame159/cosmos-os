@@ -1,6 +1,7 @@
 mod cosmos::gdt;
 
 import cosmos::x64::{load_gdt};
+import cosmos::log::{info};
 
 #[repr(Packed)]
 struct Descriptor {
@@ -77,4 +78,6 @@ pub func init() {
 
     // Set GDTR
     load_gdt(&descriptor);
+
+    info("Loaded GDT");
 }

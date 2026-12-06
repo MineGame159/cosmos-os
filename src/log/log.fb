@@ -1,0 +1,28 @@
+mod cosmos::log;
+
+import cosmos::log::display::{Color, print, printf};
+import cosmos::fmt::{Display};
+
+const TEXT: Color = Color { r: 255, g: 255, b: 255 };
+
+const INFO: Color = Color { r: 25, g: 25, b: 225 };
+const WARN: Color = Color { r: 225, g: 225, b: 25 };
+const ERROR: Color = Color { r: 225, g: 25, b: 25 };
+
+pub func info(template: StringView, args: ...Display) {
+    print(INFO, "[INFO] ");
+    printf(TEXT, template, args...);
+    print(TEXT, "\n");
+}
+
+pub func warn(template: StringView, args: ...Display) {
+    print(WARN, "[WARN] ");
+    printf(TEXT, template, args...);
+    print(TEXT, "\n");
+}
+
+pub func error(template: StringView, args: ...Display) {
+    print(ERROR, "[ERR ] ");
+    printf(TEXT, template, args...);
+    print(TEXT, "\n");
+}

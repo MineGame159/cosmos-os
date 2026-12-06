@@ -1,6 +1,8 @@
 mod cosmos::memory::pmm;
 
 import cosmos::limine::{HhdmResponse, MemmapResponse, MemmapKind};
+import cosmos::log::{info};
+import cosmos::{ByteSize};
 
 pub const PAGE_SIZE: u64 = 4096;
 
@@ -101,6 +103,9 @@ pub func init(hhdm: *HhdmResponse, memmap: *MemmapResponse) {
             free_pages--;
         }
     }
+
+    // Log
+    info("Initialized PMM, total memory: {}", ByteSize::new(usable_pages * PAGE_SIZE));
 }
 
 /// Allocates a continuous block of `count` pages.

@@ -1,0 +1,41 @@
+mod cosmos;
+
+import cosmos::fmt::{Display, Formatter};
+
+pub interface Writer {
+    /// Writes up to `data.size` bytes from the slice and returns the number of bytes written.
+    /// When an error occurs, returns the number of bytes written successfully up to the error and `None` is returned on the next call.
+    func write(mut self, data: []u8) ?u64;
+}
+
+const KB: u64 = 1024;
+const MB: u64 = KB * KB;
+const GB: u64 = MB * KB;
+
+pub struct ByteSize {
+    pub bytes: u64,
+}
+
+impl ByteSize {
+    pub func new(bytes: u64) Self {
+        return Self { bytes: bytes };
+    }
+}
+
+impl ByteSize : Display {
+    pub func display(self, fmt: Formatter) {
+        if (self.bytes >= GB) {
+            fmt.u64(self.bytes / GB);
+            fmt.str(" GiB");
+        } else if (self.bytes >= MB) {
+            fmt.u64(self.bytes / MB);
+            fmt.str(" MiB");
+        } else if (self.bytes >= KB) {
+            fmt.u64(self.bytes / KB);
+            fmt.str(" KiB");
+        } else {
+            fmt.u64(self.bytes);
+            fmt.str(" B");
+        }
+    }
+}
