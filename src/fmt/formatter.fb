@@ -1,0 +1,186 @@
+mod cosmos::fmt;
+
+import cosmos::fmt::{FloatMode, format_u64_case, format_f64};
+import cosmos::{Writer};
+
+pub enum FormatFlags {
+    /// No flags are set.
+    None = 0,
+
+    /// Always print a sign for numeric values.
+    ///
+    /// Corresponds to `+` in a template placeholder.
+    PlusSign = 1,
+
+    /// Print a base prefix for binary, octal and hexadecimal values.
+    ///
+    /// Corresponds to `#` in a template placeholder and produces `0b`, `0o`
+    Alternate = 2,
+}
+
+impl FormatFlags : BitOr[FormatFlags] {
+    type Result = FormatFlags;
+
+    pub func bit_or(self, rhs: Self) Self {
+        return (*self as i32 | rhs as i32) as Self;
+    }
+}
+
+impl FormatFlags : BitAnd[FormatFlags] {
+    type Result = FormatFlags;
+
+    pub func bit_and(self, rhs: Self) Self {
+        return (*self as i32 & rhs as i32) as Self;
+    }
+}
+
+pub enum DigitCase {
+    /// Use uppercase letters (`A` through `Z`).
+    ///
+    /// Corresponds to `X` in a template placeholder.
+    Upper,
+
+    /// Use lowercase letters (`a` through `z`).
+    ///
+    /// Corresponds to `x` in a template placeholder.
+    Lower,
+}
+
+/// Describes how a single value should be formatted.
+///
+/// A `FormatSpec` is parsed from a template placeholder (for example `{:#x}`)
+/// and passed to the value's `Display` implementation through `Formatter`.
+pub struct FormatSpec {
+    /// Numeric base (radix), from 2 to 36. Defaults to 10.
+    pub base: u8,
+
+    /// Number of digits to print after the decimal point for floats.
+    /// Defaults to 6. Ignored by non-float types.
+    pub precision: u32,
+
+    /// How trailing fractional zeros are handled for floats.
+    pub float_mode: FloatMode,
+
+    /// Case of digits above 9 when `base` is greater than 10.
+    pub case: DigitCase,
+
+    /// Optional formatting flags.
+    pub flags: FormatFlags,
+}
+
+impl FormatSpec {
+    /// Creates a spec with the default options: base 10, precision 6,
+    /// `FloatMode::General`, uppercase digits and no flags.
+    pub func new() FormatSpec {
+        return FormatSpec {
+            base: 10,
+            precision: 6,
+            float_mode: FloatMode::General,
+            case: DigitCase::Upper,
+            flags: FormatFlags::None,
+        };
+    }
+
+    /// Returns `true` if this spec contains the given flag.
+    pub func has(self, flag: FormatFlags) bool {
+        return (self.flags & flag) != FormatFlags::None;
+    }
+}
+
+/// Formats values into a `Writer`.
+///
+/// A `Formatter` combines a destination writer with a `FormatSpec` that
+/// controls how values are rendered. The spec can be changed between writes
+/// and is read by the `Display` implementations of the values being written.
+pub struct Formatter {
+    pub writer: mut Writer,
+    pub spec: FormatSpec,
+}
+
+impl Formatter {
+    /// Creates a formatter that writes to `writer` using the default `FormatSpec`.
+    pub func new(writer: mut Writer) Formatter {
+        return Formatter { writer: writer, spec: FormatSpec::new() };
+    }
+
+    /// Writes `str` unchanged.
+    pub func str(mut self, str: StringView) mut& Self {
+        self.writer.write(str);
+        return self;
+    }
+
+    /// Writes `value` as an unsigned integer using the current spec.
+    ///
+    /// The base, digit case, sign and prefix flags are taken from `self.spec`.
+    pub func u64(mut self, value: u64) mut& Self {
+        self.write_u64(self.spec, value);
+        return self;
+    }
+
+    /// Writes `value` as a signed integer using the current spec.
+    ///
+    /// Negative values are prefixed with `-`. `FormatFlags::PlusSign` also prints `+` for non-negative values.
+    pub func i64(mut self, value: i64) mut& Self {
+        self.write_i64(self.spec, value);
+        return self;
+    }
+
+    /// Writes `value` as a floating-point number using the current spec.
+    ///
+    /// `spec.precision` and `spec.float_mode` control the number of fractional
+    /// digits and whether trailing zeros are trimmed. `NaN` and infinities are
+    /// handled by the underlying formatter.
+    pub func f64(mut self, value: f64) mut& Self {
+        self.write_f64(self.spec, value);
+        return self;
+    }
+
+    /// Writes `value` as an unsigned integer in `base`, overriding the spec's base for this call only.
+    pub func u64_base(mut self, value: u64, base: u8) mut& Self {
+        var spec = self.spec;
+        spec.base = base;
+        self.write_u64(spec, value);
+        return self;
+    }
+
+    /// Writes `value` as a signed integer in `base`, overriding the spec's base for this call only.
+    pub func i64_base(mut self, value: i64, base: u8) mut& Self {
+        var spec = self.spec;
+        spec.base = base;
+        self.write_i64(spec, value);
+        return self;
+    }
+
+    func write_u64(mut self, spec: FormatSpec, value: u64) {
+        if (spec.has(FormatFlags::PlusSign)) self.str("+");
+        self.write_prefix(spec);
+        format_u64_case(self.writer, value, spec.base, spec.case == DigitCase::Upper);
+    }
+
+    func write_i64(mut self, spec: FormatSpec, value: i64) {
+        if (value < 0) {
+            self.str("-");
+            self.write_prefix(spec);
+
+            var abs = (value as u64 ^ 18446744073709551615u) + 1u;
+            format_u64_case(self.writer, abs, spec.base, spec.case == DigitCase::Upper);
+        } else {
+            if (spec.has(FormatFlags::PlusSign)) self.str("+");
+            self.write_prefix(spec);
+            format_u64_case(self.writer, value as u64, spec.base, spec.case == DigitCase::Upper);
+        }
+    }
+
+    func write_f64(mut self, spec: FormatSpec, value: f64) {
+        if (value >= 0.0 && spec.has(FormatFlags::PlusSign)) self.str("+");
+        format_f64(self.writer, value, spec.float_mode, spec.precision);
+    }
+
+    func write_prefix(mut self, spec: FormatSpec) {
+        if (!spec.has(FormatFlags::Alternate)) return;
+
+        if (spec.base == 16) self.str("0x");
+        else if (spec.base == 2) self.str("0b");
+        else if (spec.base == 8) self.str("0o");
+    }
+}

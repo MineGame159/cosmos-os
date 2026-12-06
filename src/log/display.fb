@@ -1,0 +1,155 @@
+mod cosmos::log::display;
+
+import cosmos::fmt::{Display, format};
+import cosmos::limine::{Framebuffer};
+import cosmos::log::font;
+import cosmos::{Writer};
+
+pub struct Color {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Color {
+    pub func new(r: u8, g: u8, b: u8) Self {
+        return Self { r: r, g: g, b: b };
+    }
+}
+
+struct PixelFormat {
+    red_shift: u8,
+    green_shift: u8,
+    blue_shift: u8,
+}
+
+impl PixelFormat {
+    func from_framebuffer(fb: *Framebuffer) PixelFormat {
+        return PixelFormat {
+            red_shift: fb.red_mask_shift,
+            green_shift: fb.green_mask_shift,
+            blue_shift: fb.blue_mask_shift,
+        };
+    }
+
+    func pack(self, color: Color) u32 {
+        return ((color.r as u32) << self.red_shift) | ((color.g as u32) << self.green_shift) | ((color.b as u32) << self.blue_shift);
+    }
+}
+
+var width: u32;
+var height: u32;
+var pitch: u32;
+
+var max_cols: u32;
+var max_rows: u32;
+
+var pixels: mut *u32;
+var format: PixelFormat;
+
+var col: u32 = 0;
+var row: u32 = 0;
+
+/// Initializes the log display into the provided framebuffer.
+pub func init(fb: *Framebuffer) {
+    width = fb.width as u32;
+    height = fb.height as u32;
+    pitch = fb.pitch as u32 / 4;
+
+    max_cols = width / font::WIDTH;
+    max_rows = height / font::HEIGHT;
+
+    pixels = fb.address as mut *u32;
+    format = PixelFormat::from_framebuffer(fb);
+
+    col = 0;
+    row = 0;
+
+    memset(pixels, 0, (height as u64) * (pitch as u64) * 4);
+}
+
+/// Prints `str` on the display with a provided `color`.
+pub func print(color: Color, str: StringView) {
+    var fg = format.pack(color);
+
+    for (var i = 0u; i < str.size; i++) {
+        var ch = str[i];
+
+        if (ch == '\n') {
+            new_line();
+            continue;
+        }
+        if (ch == '\r') {
+            col = 0;
+            continue;
+        }
+
+        var glyph = font::Glyph::get(ch);
+        var base_x = col * font::WIDTH;
+        var base_y = row * font::HEIGHT;
+
+        for (var y = 0u; y < font::HEIGHT; y++) {
+            for (var x = 0u; x < font::WIDTH; x++) {
+                var pixel: u32 = 0;
+                if (glyph.is_set(x, y)) pixel = fg;
+
+                write_u32(&pixels[(base_y + y) * pitch + (base_x + x)], pixel);
+            }
+        }
+
+        col++;
+        if (col >= max_cols) {
+            new_line();
+        }
+    }
+}
+
+pub func printf(color: Color, template: StringView, args: ...Display) {
+    var w = FmtWriter { color: color };
+    format(&w, template, args...);
+}
+
+struct FmtWriter {
+    color: Color,
+}
+
+impl FmtWriter : Writer {
+    pub func write(mut self, data: []u8) ?u64 {
+        print(self.color, StringView { ptr: data.ptr, size: data.size as u32 });
+        return data.size;
+    }
+}
+
+/// Moves the cursor to the start of the next line, scrolling the text area up
+/// by one character row when the cursor goes past the bottom.
+func new_line() {
+    col = 0;
+
+    // Nothing to scroll (also covers calls before init()).
+    if (max_rows == 0) {
+        row = 0;
+        return;
+    }
+
+    row++;
+    if (row < max_rows) return;
+
+    var row_pixels = (font::HEIGHT as u64) * (pitch as u64);
+    var row_bytes = row_pixels * 4;
+    var total_pixels = (max_rows as u64) * row_pixels;
+    var keep_pixels = total_pixels - row_pixels;
+
+    // Move every remaining row up by one. This is an overlapping copy, so it
+    // must be memmove rather than memcpy.
+    if (keep_pixels > 0) {
+        memmove(&pixels[0], &pixels[row_pixels], keep_pixels * 4);
+    }
+
+    // Clear the now-vacant bottom row.
+    memset(&pixels[keep_pixels] as mut *void, 0, row_bytes);
+
+    row = max_rows - 1;
+}
+
+#[intrinsic(volatile_write)]
+func write_u32(ptr: mut *void, value: u32);

@@ -1,0 +1,211 @@
+mod cosmos::fmt;
+
+import cosmos::fmt::{Formatter, Display, FloatMode, FormatSpec, FormatFlags, DigitCase};
+import cosmos::{Writer};
+
+struct Placeholder {
+    index: u64,
+    spec: FormatSpec,
+}
+
+struct FormatParser {
+    template: StringView,
+    pos: u32,
+    implicit_index: u64,
+    saw_explicit: bool,
+}
+
+impl FormatParser {
+    func new(template: StringView) FormatParser {
+        return FormatParser {
+            template: template,
+            pos: 0,
+            implicit_index: 0,
+            saw_explicit: false,
+        };
+    }
+
+    func parse_placeholder(mut self, base_spec: FormatSpec) Placeholder {
+        self.pos++;
+
+        var index: u64 = 0;
+        var has_index = false;
+
+        while (self.pos < self.template.size && is_digit(self.template[self.pos])) {
+            has_index = true;
+            index = (index * 10) + ((self.template[self.pos] - '0') as u64);
+            self.pos++;
+        }
+
+        var spec = base_spec;
+
+        if (self.pos < self.template.size && self.template[self.pos] == ':') {
+            self.pos++;
+            spec = self.parse_flags(spec);
+        }
+
+        if (self.pos >= self.template.size || self.template[self.pos] != '}') {
+            panic("expected '}' in template");
+        }
+        self.pos++;
+
+        if (has_index) {
+            self.saw_explicit = true;
+            return Placeholder { index: index, spec: spec };
+        }
+
+        var implicit = self.implicit_index;
+        self.implicit_index++;
+
+        return Placeholder { index: implicit, spec: spec };
+    }
+
+    func parse_flags(mut self, spec: FormatSpec) FormatSpec {
+        var result = spec;
+
+        while (self.pos < self.template.size && self.template[self.pos] != '}') {
+            match (self.template[self.pos]) {
+                '+' => {
+                    result.flags |= FormatFlags::PlusSign;
+                    self.pos++;
+                }
+                '#' => {
+                    result.flags |= FormatFlags::Alternate;
+                    self.pos++;
+                }
+                'x' => {
+                    result.base = 16;
+                    result.case = DigitCase::Lower;
+                    self.pos++;
+                }
+                'X' => {
+                    result.base = 16;
+                    result.case = DigitCase::Upper;
+                    self.pos++;
+                }
+                'b' => {
+                    result.base = 2;
+                    self.pos++;
+                }
+                'o' => {
+                    result.base = 8;
+                    self.pos++;
+                }
+                'd' => {
+                    result.base = 10;
+                    self.pos++;
+                }
+                '.' => {
+                    self.pos++;
+                    result.precision = self.parse_precision();
+                    result.float_mode = FloatMode::Fixed;
+                }
+                _ => panic("unknown flag in template");
+            }
+        }
+
+        return result;
+    }
+
+    func parse_precision(mut self) u32 {
+        if (self.pos >= self.template.size || !is_digit(self.template[self.pos])) {
+            panic("expected digits after '.' in template");
+        }
+
+        var precision = 0u;
+
+        while (self.pos < self.template.size && is_digit(self.template[self.pos])) {
+            precision = (precision * 10) + ((self.template[self.pos] - '0') as u32);
+            self.pos++;
+        }
+
+        return precision;
+    }
+}
+
+impl Formatter {
+    /// Writes `args` into this formatter according to `template`.
+    ///
+    /// Placeholders have the form `{`, an optional index, an optional `:` followed by flags, and `}`:
+    /// - `{}` uses the next implicit argument.
+    /// - `{0}`, `{1}`, ... use an explicit argument. Explicit indices do not advance the implicit counter and may be reused.
+    /// - `{{` and `}}` produce literal `{` and `}`.
+    ///
+    /// Supported flags:
+    /// - `+` - always print a sign for numeric values.
+    /// - `#` - print `0b`, `0o` or `0x` prefixes for binary, octal or hexadecimal values.
+    /// - `x` - hexadecimal with lowercase digits.
+    /// - `X` - hexadecimal with uppercase digits.
+    /// - `b` - binary.
+    /// - `o` - octal.
+    /// - `d` - decimal.
+    /// - `.<N>` - print `N` fractional digits for floats using fixed mode.
+    ///
+    /// Flags may appear in any order. If multiple base flags are given, the
+    /// last one wins. Flags only affect types whose `Display` implementation
+    /// reads them; for example `{:x}` is ignored by strings and `{:.2}` is
+    /// ignored by integers.
+    ///
+    /// Panics if the template is malformed, an explicit index is out of range,
+    /// an implicit placeholder has no corresponding argument, or an
+    /// implicit-only template has unused arguments. If any explicit index is
+    /// used, unused arguments are allowed.
+    pub func format(mut self, template: StringView, args: ...Display) {
+        var parser = FormatParser::new(template);
+        var start = 0u;
+
+        while (parser.pos < template.size) {
+            var ch = template[parser.pos];
+
+            if (ch != '{' && ch != '}') {
+                parser.pos++;
+                continue;
+            }
+
+            if (start < parser.pos) {
+                self.str(template.slice(start, parser.pos));
+            }
+
+            if (ch == '}') {
+                if (parser.pos + 1 >= template.size || template[parser.pos + 1] != '}') {
+                    panic("unmatched '}' in template");
+                }
+
+                self.str(template.slice(parser.pos, parser.pos + 1));
+                parser.pos += 2;
+            } else if (parser.pos + 1 < template.size && template[parser.pos + 1] == '{') {
+                self.str(template.slice(parser.pos, parser.pos + 1));
+                parser.pos += 2;
+            } else {
+                var placeholder = parser.parse_placeholder(self.spec);
+                if (placeholder.index >= args.size) panic("argument index out of range");
+
+                var arg_fmt = *self;
+                arg_fmt.spec = placeholder.spec;
+                args[placeholder.index].display(arg_fmt);
+            }
+
+            start = parser.pos;
+        }
+
+        if (start < template.size) {
+            self.str(template.slice(start, template.size));
+        }
+
+        if (!parser.saw_explicit && parser.implicit_index != args.size) {
+            panic("too many arguments for template");
+        }
+    }
+}
+
+/// Formats `args` into `w` according to `template`.
+///
+/// This is a convenience wrapper around `Formatter::format` using a default
+/// `FormatSpec`. See `Formatter::format` for the template syntax.
+pub func format(w: mut Writer, template: StringView, args: ...Display) {
+    Formatter::new(w).format(template, args...);
+}
+
+func is_digit(ch: u8) bool {
+    return ch >= '0' && ch <= '9';
+}

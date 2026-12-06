@@ -1,0 +1,54 @@
+mod cosmos::fmt;
+
+import cosmos::fmt::{Formatter};
+
+/// A type that can be formatted into a `Formatter`.
+///
+/// Implementations should write their textual representation using the
+/// formatter's methods and should respect the options in `fmt.spec`
+/// when meaningful.
+pub interface Display {
+    /// Writes the display representation of `self` into `fmt`.
+    func display(self, fmt: Formatter);
+}
+
+impl bool : Display {
+    pub func display(self, fmt: Formatter) {
+        if (*self) fmt.str("true");
+        else fmt.str("false");
+    }
+}
+
+impl u8  : Display { pub func display(self, fmt: Formatter) { fmt.u64(*self); } }
+impl u16 : Display { pub func display(self, fmt: Formatter) { fmt.u64(*self); } }
+impl u32 : Display { pub func display(self, fmt: Formatter) { fmt.u64(*self); } }
+impl u64 : Display { pub func display(self, fmt: Formatter) { fmt.u64(*self); } }
+
+impl i8  : Display { pub func display(self, fmt: Formatter) { fmt.i64(*self); } }
+impl i16 : Display { pub func display(self, fmt: Formatter) { fmt.i64(*self); } }
+impl i32 : Display { pub func display(self, fmt: Formatter) { fmt.i64(*self); } }
+impl i64 : Display { pub func display(self, fmt: Formatter) { fmt.i64(*self); } }
+
+impl f32 : Display { pub func display(self, fmt: Formatter) { fmt.f64(*self); } }
+impl f64 : Display { pub func display(self, fmt: Formatter) { fmt.f64(*self); } }
+
+impl StringView : Display {
+    pub func display(self, fmt: Formatter) {
+        fmt.str(*self);
+    }
+}
+
+impl[T: Display] Option[T] : Display {
+    pub func display(self, fmt: Formatter) {
+        // None
+        if (self.is_none()) {
+            fmt.str("None()");
+            return;
+        }
+
+        // Some
+        fmt.str("Some(");
+        self.unwrap().display(fmt);
+        fmt.str(")");
+    }
+}

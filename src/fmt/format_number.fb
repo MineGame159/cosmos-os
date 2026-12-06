@@ -1,0 +1,216 @@
+mod cosmos::fmt;
+
+import cosmos::{Writer};
+
+pub enum FloatMode {
+    General,
+    Fixed,
+}
+
+/// Formats an unsigned 64-bit integer as a string in the specified base and writes it to a `Writer`.
+/// - `value` is the unsigned integer to format.
+/// - `base` is the radix (e.g., 2 for binary, 8 for octal, 10 for decimal, 16 for hexadecimal).
+///
+/// For bases greater than 10, uppercase letters `A` through `Z` are used.
+pub func format_u64(w: mut Writer, value: u64, base: u8) {
+    format_u64_case(w, value, base, true);
+}
+
+/// Formats an unsigned 64-bit integer as a string in the specified base and writes it to a `Writer`.
+/// - `value` is the unsigned integer to format.
+/// - `base` is the radix (e.g., 2 for binary, 8 for octal, 10 for decimal, 16 for hexadecimal).
+/// - `uppercase` selects uppercase (`A` through `Z`) or lowercase (`a` through `z`) letters for digits above 9.
+pub func format_u64_case(w: mut Writer, value: u64, base: u8, uppercase: bool) {
+    if (base < 2 || base > 36) {
+        panic("invalid base, can only be between 2 and 36");
+    }
+
+    var buffer: [64]u8;
+    var len = 0u;
+
+    var b = base as u64;
+
+    for (;;) {
+        var rem = (value % b) as u8;
+
+        if (rem < 10) {
+            buffer[len++] = '0' + rem;
+        } else if (uppercase) {
+            buffer[len++] = 'A' + (rem - 10);
+        } else {
+            buffer[len++] = 'a' + (rem - 10);
+        }
+
+        value /= b;
+
+        if (value == 0) break;
+    }
+
+    var slice = (buffer as mut []u8).slice(0, len);
+    slice.reverse();
+
+    w.write(slice);
+}
+
+/// Formats a signed 64-bit integer as a string in the specified base and writes it to a `Writer`.
+/// - `value` is the signed integer to format.
+/// - `base` is the radix (e.g., 2 for binary, 8 for octal, 10 for decimal, 16 for hexadecimal).
+///
+/// If `value` is negative, a `-` is prepended to the output.
+/// For bases greater than 10, uppercase letters `A` through `Z` are used.
+pub func format_i64(w: mut Writer, value: i64, base: u8) {
+    format_i64_case(w, value, base, true);
+}
+
+/// Formats a signed 64-bit integer as a string in the specified base and writes it to a `Writer`.
+/// - `value` is the signed integer to format.
+/// - `base` is the radix (e.g., 2 for binary, 8 for octal, 10 for decimal, 16 for hexadecimal).
+/// - `uppercase` selects uppercase (`A` through `Z`) or lowercase (`a` through `z`) letters for digits above 9.
+///
+/// If `value` is negative, a `-` is prepended to the output.
+pub func format_i64_case(w: mut Writer, value: i64, base: u8, uppercase: bool) {
+    var uval = value as u64;
+
+    if (value < 0) {
+        w.write("-");
+        uval = (uval ^ 18446744073709551615u) + 1;
+    }
+
+    format_u64_case(w, uval, base, uppercase);
+}
+
+/// Formats a 64-bit floating-point number as a string and writes it to a `Writer`.
+/// - `value` is the floating-point number to format. It safely handles `NaN` and `Infinity`.
+/// - `mode` dictates how trailing fractional zeros are handled (e.g., `FloatMode::Fixed` pads with zeros up to the precision, while other modes trim trailing zeros).
+/// - `precision` defines the number of digits to show after the decimal point (capped at a maximum of 64).
+///
+/// Numbers that are very large (>= 1,000,000,000,000,000.0) or very small (< 0.0001) will automatically be formatted using scientific notation (e.g., `1.5e6`).
+pub func format_f64(w: mut Writer, value: f64, mode: FloatMode, precision: u32) {
+    // 1. Handle edge cases (NaN, Infinity)
+    if (value != value) {
+        w.write("NaN");
+        return;
+    }
+
+    if (value * 0.0 != 0.0) {
+        if (value < 0.0) {
+            w.write("-Infinity");
+        } else {
+            w.write("Infinity");
+        }
+        return;
+    }
+
+    // 2. Handle Sign
+    if (value < 0.0) {
+        w.write("-");
+        value = -value;
+    }
+
+    // Cap precision to a maximum of 64 digits
+    if (precision > 64) {
+        precision = 64;
+    }
+
+    // 3. Normalize for Scientific Notation (Levels 1 & 2)
+    var use_scientific = false;
+    var exp_val = 0u;
+    var exp_neg = false;
+
+    if (value != 0.0) {
+        // Upper threshold: 1 quadrillion (safely below u64 max of 18.4 quintillion)
+        if (value >= 1000000000000000.0) {
+            use_scientific = true;
+            while (value >= 10.0) {
+                value /= 10.0;
+                exp_val += 1;
+            }
+        }
+        // Lower threshold: 0.0001
+        else if (value < 0.0001) {
+            use_scientific = true;
+            exp_neg = true;
+            while (value < 1.0) {
+                value *= 10.0;
+                exp_val += 1;
+            }
+        }
+    }
+
+    // 4. Calculate rounding adjustment (half up)
+    var rounding = 0.5;
+    for (var i = 0u; i < precision; i++) {
+        rounding /= 10.0;
+    }
+    value += rounding;
+
+    // 5. Handle Rounding Overflow in Scientific Mode
+    // Example: 9.999... rounded up becomes 10.0, which breaks the 1-digit rule!
+    if (use_scientific && value >= 10.0) {
+        value /= 10.0;
+        if (exp_neg) {
+            exp_val -= 1;
+            // Rare edge case: 0.999... rounded to 1.0 makes exponent 0
+            if (exp_val == 0) {
+                use_scientific = false;
+            }
+        } else {
+            exp_val += 1;
+        }
+    }
+
+    // 6. Split into integer and fractional parts
+    // (100% safe now because 'value' is strictly < 1 quadrillion!)
+    var int_part = value as u64;
+    var frac_part = value - (int_part as f64);
+
+    format_u64(w, int_part, 10);
+
+    // 7. Extract Fractional Digits
+    if (precision > 0) {
+        var buffer: [64]u8;
+        var last_non_zero = 0u;
+        var has_non_zero = false;
+
+        for (var i = 0u; i < precision; i++) {
+            frac_part *= 10.0;
+            var digit = frac_part as u64;
+
+            if (digit > 9) {
+                digit = 9;
+            }
+
+            buffer[i] = '0' + (digit as u8);
+
+            if (digit != 0) {
+                last_non_zero = i + 1;
+                has_non_zero = true;
+            }
+
+            frac_part -= (digit as f64);
+        }
+
+        if (mode == FloatMode::Fixed) {
+            // Always print the dot and the exact number of requested digits
+            w.write(".");
+            var slice = (buffer as mut []u8).slice(0, precision);
+            w.write(slice);
+        } else if (has_non_zero) {
+            // Only print up to the last meaningful non-zero digit
+            w.write(".");
+            var slice = (buffer as mut []u8).slice(0, last_non_zero);
+            w.write(slice);
+        }
+    }
+
+    // 8. Append Scientific Exponent
+    if (use_scientific) {
+        if (exp_neg) {
+            w.write("e-");
+        } else {
+            w.write("e");
+        }
+
+        format_u64(w, exp_val, 10);
+    }
+}
